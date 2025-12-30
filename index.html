@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>跳跳 Tempo 控場版</title>
+    <style>
+        :root { --primary: #ff4757; --secondary: #2f3542; --bg: #f1f2f6; --break: #ffa502; --go: #2ed573; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); margin: 0; display: flex; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        #app { width: 95%; max-width: 500px; background: white; padding: 25px; border-radius: 25px; box-shadow: 0 15px 35px rgba(0,0,0,0.1); text-align: center; }
+        #info { color: #888; font-size: 16px; margin-bottom: 5px; font-weight: bold; }
+        #phase-title { color: var(--primary); font-size: 18px; margin-bottom: 5px; height: 25px; font-weight: 900; }
+        #question { font-size: 26px; font-weight: bold; color: var(--secondary); height: 140px; display: flex; align-items: center; justify-content: center; line-height: 1.4; padding: 0 10px; border: 2px solid #eee; border-radius: 15px; }
+        #timer-container { width: 100%; height: 15px; background: #e0e0e0; border-radius: 10px; margin: 15px 0; overflow: hidden; }
+        #timer-bar { height: 100%; background: var(--go); width: 100%; transition: width linear; }
+        #answer-area { height: 120px; display: flex; align-items: center; justify-content: center; margin-top: 10px; }
+        #answer-display { font-size: 100px; font-weight: 900; display: none; }
+        .ans-o { color: #ff4757; } .ans-x { color: #2f3542; }
+        .time-up { color: #ff4757; font-size: 30px; font-weight: 900; animation: blink 0.5s infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+        button { background: var(--go); color: white; border: none; padding: 12px 30px; font-size: 18px; border-radius: 50px; font-weight: bold; cursor: pointer; box-shadow: 0 5px 15px rgba(46, 213, 115, 0.3); margin: 5px; }
+        #show-ans-btn { background: #5352ed; display: none; }
+        #next-btn { background: var(--go); display: none; }
+        #skip-btn { background: #747d8c; font-size: 14px; display: none; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div id="phase-title"></div>
+    <div id="info">準備好了嗎？</div>
+    <div id="question">點擊按鈕開始遊戲</div>
+    <div id="timer-container"><div id="timer-bar" style="width: 0%;"></div></div>
+    
+    <div id="answer-area">
+        <div id="status-msg"></div>
+        <div id="answer-display"></div>
+    </div>
+
+    <button id="start-btn" onclick="startGame()">開始遊戲</button>
+    <button id="show-ans-btn" onclick="revealAnswer()">揭曉答案</button>
+    <button id="next-btn" onclick="checkPhaseAndRun()">下一題</button>
+    <button id="skip-btn" onclick="skipBreak()">跳過休息</button>
+</div>
+
+<script>
+// 題庫與階段設定 (已包含全家題目與你要求的 5-4-3-2 秒規則)
+const questions = [
+    {q: "螃蟹有 10 隻腳（含兩隻大螯）", a: "O"}, {q: "西瓜是長在樹上的", a: "X"}, {q: "太陽是從東邊升起的", a: "O"}, {q: "人類有 206 塊骨頭", a: "O"}, {q: "蜘蛛是一種昆蟲", a: "X"},
+    {q: "草莓表面的小點點是它的種子", a: "O"}, {q: "一年有 365 天，潤年則有 366 天", a: "O"}, {q: "日本的首都是大阪", a: "X"}, {q: "三角形的內角和是 180 度", a: "O"}, {q: "蠟筆小新的妹妹叫小葵", a: "O"},
+    {q: "魚睡覺時會閉上眼睛", a: "X"}, {q: "1 小時有 3600 秒", a: "O"}, {q: "斑馬的皮膚是黑色的", a: "X"}, {q: "仙人掌的刺其實是它的葉子", a: "O"}, {q: "巧克力是從可可豆做出來的", a: "O"},
+    {q: "1 公斤的棉花比 1 公斤的鐵輕", a: "X"}, {q: "蝙蝠是哺乳類動物", a: "O"}, {q: "水在 100 度時會沸騰", a: "O"}, {q: "世界上最高的山是玉山", a: "X"}, {q: "企鵝住在北極", a: "X"},
+    {q: "台北 101 曾是世界第一高樓", a: "O"}, {q: "蜜蜂螫完人之後，自己也會死掉", a: "O"}, {q: "鴕鳥遇到危險會把頭埋進沙子裡", a: "X"}, {q: "珍珠奶茶的發源地是台灣", a: "O"}, {q: "彩虹最外圈是紅色", a: "O"},
+    {q: "正方形是長方形的一種", a: "O"}, {q: "電燈是愛迪生「發明」的", a: "X"}, {q: "貓流汗主要是透過腳掌", a: "O"}, {q: "中華民國國旗上的星星有 12 個角", a: "O"}, {q: "奧運五環有藍、黑、紅、黃、綠", a: "O"},
+    {q: "海馬是由爸爸生小海馬的", a: "O"}, {q: "聖誕老公公的坐騎是麋鹿", a: "X"}, {q: "澳洲的首都是雪梨", a: "X"}, {q: "111 是一個質數", a: "X"}, {q: "自由女神像是法國送的禮物", a: "O"},
+    {q: "北極熊的皮膚是黑色的", a: "O"}, {q: "全家超商標誌顏色從上到下是：綠、白、藍", a: "O"}, {q: "第一個登陸月球的人是阿姆斯壯", a: "O"}, {q: "水中加鹽沸點會升高", a: "O"}, {q: "紅心 K 是唯一沒鬍子的國王", a: "O"},
+    {q: "鉛筆的筆芯成分是鉛", a: "X"}, {q: "兔子會吃自己的糞便", a: "O"}, {q: "鳳梨是長在樹上的", a: "X"}, {q: "所有的哺乳類都是胎生的", a: "X"}, {q: "漢堡的發源地是德國", a: "O"},
+    {q: "人的舌頭不同區域負責不同味覺", a: "X"}, {q: "奇異果的原產地是中國", a: "O"}, {q: "撲克牌共有 52 張（不含鬼牌）", a: "O"}, {q: "1+1=2 嗎？正確跳O", a: "O"}, {q: "地球是圓的", a: "O"},
+    {q: "英文單字 School 有兩個 o", a: "O"}, {q: "哆啦A夢一開始是有耳朵的", a: "O"}, {q: "皮卡丘尾巴末端是黑色的", a: "X"}, {q: "國歌第一句是「三民主義」", a: "O"}, {q: "大腦在睡覺時比清醒時更活躍", a: "O"},
+    {q: "喝咖啡會導致嚴重脫水", a: "X"}, {q: "長頸鹿脖子骨頭比人類多", a: "X"}, {q: "鐵達尼號是改編自真實事件", a: "O"}, {q: "世界上最小的國家是梵蒂岡", a: "O"}, {q: "米老鼠原名叫莫蒂默", a: "O"},
+    {q: "蝸牛有超過一萬顆牙齒", a: "O"}, {q: "巴黎鐵塔在夏天會變高", a: "O"}, {q: "義大利麵是義大利人發明的", a: "X"}, {q: "海星有大腦", a: "X"}, {q: "畢卡索是西班牙人", a: "O"},
+    {q: "土星是唯一有環的行星", a: "X"}, {q: "駱駝的駝峰裡裝的是水", a: "X"}, {q: "香蕉其實是草本植物", a: "O"}, {q: "鱷魚流眼淚是因為傷心", a: "X"}, {q: "人一生會脫落約18公斤皮膚", a: "O"},
+    {q: "莎士比亞是美國人", a: "X"}, {q: "指甲生長速度最快的是中指", a: "O"}, {q: "世界上最長的河流是尼羅河", a: "O"}, {q: "水母身體 95% 都是水", a: "O"}, {q: "所有的天鵝都是白色的", a: "X"},
+    {q: "羅浮宮在倫敦", a: "X"}, {q: "富士山是死火山", a: "X"}, {q: "維他命 C 吃越多越健康", a: "X"}, {q: "蜜蜂有五隻眼睛", a: "O"}, {q: "骰子點數 1 的對面是 6", a: "O"},
+    {q: "Keyboard 共有 8 個字母", a: "O"}, {q: "亞洲面積最大的國家是俄羅斯", a: "O"}, {q: "1,2,3,5,8... 下個是 21", a: "O"}, {q: "美國國旗上有 50 顆星", a: "O"}, {q: "澳洲是世界上最大的島嶼", a: "X"},
+    {q: "聲音在真空中可以傳播", a: "X"}, {q: "日本國旗紅圈代表太陽", a: "O"}, {q: "哈利波特系列共有 8 本小說", a: "X"}, {q: "龍蝦的血液是藍色的", a: "O"}, {q: "泰國的國花是蘭花", a: "X"},
+    {q: "蜂鳥是唯一可以向後飛的鳥", a: "O"}, {q: "七擒七縱主角是諸葛亮", a: "O"}, {q: "1 加到 100 的總和是 5050", a: "O"}, {q: "此刻是 21 世紀", a: "O"}, {q: "蝙蝠視力極佳，不靠音波", a: "X"},
+    {q: "第一台電腦比一間房間還要大", a: "O"}, {q: "撲克牌黑桃 A 通常比較大", a: "O"}, {q: "心臟大約和自己握拳一樣大", a: "O"}, {q: "主持人現在是帥哥/美女", a: "O"}, {q: "最後一題，選 O 就對了！", a: "O"}
+];
+
+let idx = 0;
+let breakTimer;
+let gameTimer;
+
+function startGame() {
+    idx = 0;
+    document.getElementById('start-btn').style.display = 'none';
+    checkPhaseAndRun();
+}
+
+function checkPhaseAndRun() {
+    document.getElementById('next-btn').style.display = 'none';
+    document.getElementById('answer-display').style.display = 'none';
+    document.getElementById('status-msg').innerText = "";
+    
+    if (idx > 0 && idx % 20 === 0 && idx < 100) {
+        startBreak();
+    } else {
+        runNext();
+    }
+}
+
+function startBreak() {
+    document.getElementById('phase-title').innerText = "休息時間";
+    document.getElementById('question').innerHTML = `請休息並調整位置！<br>下一階段即將開始...`;
+    document.getElementById('skip-btn').style.display = 'inline-block';
+
+    let timeLeft = 60;
+    const bar = document.getElementById('timer-bar');
+    bar.style.transition = 'none';
+    bar.style.width = '100%';
+
+    function updateBreakTimer() {
+        document.getElementById('info').innerText = `剩餘休息時間：${timeLeft}s`;
+        if (timeLeft <= 0) {
+            skipBreak();
+        } else {
+            timeLeft--;
+            bar.style.transition = 'width 1s linear';
+            bar.style.width = `${(timeLeft/60)*100}%`;
+            breakTimer = setTimeout(updateBreakTimer, 1000);
+        }
+    }
+    updateBreakTimer();
+}
+
+function skipBreak() {
+    clearTimeout(breakTimer);
+    document.getElementById('skip-btn').style.display = 'none';
+    runNext();
+}
+
+function runNext() {
+    if (idx >= questions.length) {
+        document.getElementById('question').innerText = "遊戲結束！";
+        return;
+    }
+
+    let time = 5000;
+    if (idx >= 80) time = 2000;
+    else if (idx >= 50) time = 3000;
+    else if (idx >= 20) time = 4000;
+
+    document.getElementById('phase-title').innerText = `第 ${Math.floor(idx/20)+1} 階段`;
+    document.getElementById('info').innerText = `題目 ${idx + 1} / 100 (限時 ${time/1000}s)`;
+    document.getElementById('question').innerText = questions[idx].q;
+    
+    const bar = document.getElementById('timer-bar');
+    bar.style.transition = 'none';
+    bar.style.width = '100%';
+    
+    setTimeout(() => {
+        bar.style.transition = `width ${time}ms linear`;
+        bar.style.width = '0%';
+    }, 50);
+
+    gameTimer = setTimeout(() => {
+        document.getElementById('status-msg').innerHTML = "<span class='time-up'>時間到！請定格！</span>";
+        document.getElementById('show-ans-btn').style.display = 'inline-block';
+    }, time);
+}
+
+function revealAnswer() {
+    document.getElementById('show-ans-btn').style.display = 'none';
+    document.getElementById('status-msg').innerText = "";
+    const ad = document.getElementById('answer-display');
+    ad.innerText = questions[idx].a;
+    ad.className = questions[idx].a === 'O' ? 'ans-o' : 'ans-x';
+    ad.style.display = 'block';
+    
+    idx++;
+    document.getElementById('next-btn').style.display = 'inline-block';
+}
+</script>
+</body>
+</html>
